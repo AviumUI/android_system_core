@@ -1185,12 +1185,14 @@ static void SetVbmetaBootProps() {
         std::string path = "/dev/block/by-name/vbmeta";
         if (!slot_suffix.empty()) path += slot_suffix;
         int fd = TEMP_FAILURE_RETRY(open(path.c_str(), O_RDONLY | O_CLOEXEC));
-        uint64_t blksz = 0;
-        if (ioctl(fd, BLKGETSIZE64, &blksz) == 0 && blksz > 0) {
-            std::string blksz_str = std::to_string(blksz);
-            SetPropIfEmpty("ro.boot.vbmeta.size", blksz_str.c_str());
+        if (fd >= 0) {
+            uint64_t blksz = 0;
+            if (ioctl(fd, BLKGETSIZE64, &blksz) == 0 && blksz > 0) {
+                std::string blksz_str = std::to_string(blksz);
+                SetPropIfEmpty("ro.boot.vbmeta.size", blksz_str.c_str());
+            }
+            close(fd);
         }
-        close(fd);
     }
 }
 
