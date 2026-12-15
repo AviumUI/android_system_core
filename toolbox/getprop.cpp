@@ -18,6 +18,7 @@
 #include <sys/system_properties.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -71,9 +72,30 @@ void PrintAllProperties(ResultType result_type) {
     }
 }
 
+namespace {
+
+bool MaybePrintAviumSpoofedProperty(const char* name) {
+    if (name == nullptr) return false;
+    const char* flag = std::getenv("AVIUM_COLOROS_LYRIC_SPOOF");
+    if (flag == nullptr || flag[0] != '1' || flag[1] != '\0') return false;
+    std::string key(name);
+    if (key == "ro.build.version.opporom" || key == "ro.build.version.oplusrom") {
+        std::cout << "V16.0.0" << std::endl;
+        return true;
+    }
+    if (key == "ro.build.version.oplus.api") {
+        std::cout << "37" << std::endl;
+        return true;
+    }
+    return false;
+}
+
+}  // namespace
+
 void PrintProperty(const char* name, const char* default_value, ResultType result_type) {
     switch (result_type) {
         case ResultType::Value:
+            if (MaybePrintAviumSpoofedProperty(name)) return;
             std::cout << GetProperty(name, default_value) << std::endl;
             break;
         case ResultType::Context: {
