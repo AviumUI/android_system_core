@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "49a3d12e_7c761491",
+        "filename": "healthd/BatteryMonitor.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 578,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:24Z",
+      "side": 1,
+      "message": "重扫 POWER_SUPPLY_SYSFS_PATH 前未调用 mChargerNames.clear()：updateChargerPresence() 对非充电器/已变为 UNKNOWN 的节点不会移除旧项，违背重新初始化意图，若 mChargerNames 为 vector 且无去重还会在每次 uevent 重复追加导致内存增长与重复 sysfs 轮询。",
+      "revId": "d4ac3d43f2e4762ea1cd730fd50c9bf7aae2371a",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "a4c87f8b_3c22fc67",
+        "filename": "healthd/BatteryMonitor.cpp",
+        "patchSetId": 2
+      },
+      "lineNbr": 582,
+      "author": {
+        "id": 1000000
+      },
+      "writtenOn": "2026-12-18T05:30:24Z",
+      "side": 1,
+      "message": "initWithBatteryDevice(name) 属于开机初始化逻辑，不应在每次电池/USB uevent 的 updateValues() 热路径中重复调用，建议从此循环中移除。",
+      "revId": "d4ac3d43f2e4762ea1cd730fd50c9bf7aae2371a",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
