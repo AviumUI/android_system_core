@@ -63,11 +63,8 @@
 #include <selinux/selinux.h>
 #include <vendorsupport/api_level.h>
 
-#include <sys/ioctl.h>
-#include <linux/fs.h>
-#include <linux/blkpg.h>
-
 #include "avium_utils.h"
+#include <vbmeta_utils.h>
 #include "debug_ramdisk.h"
 #include "epoll.h"
 #include "init.h"
@@ -1165,34 +1162,64 @@ static void SetPropIfEmpty(const char* name, const char* value) {
     }
 }
 
+static void SetOrReplaceVbmetaDigestProp(const std::string& digest) {
+    if (digest.empty() || digest.size() >= PROP_VALUE_MAX) {
+        return;
+    }
+    prop_info* pi = (prop_info*)__system_property_find("ro.boot.vbmeta.digest");
+    if (pi == nullptr) {
+        InitPropertySet("ro.boot.vbmeta.digest", digest);
+        return;
+    }
+    if (GetProperty("ro.boot.vbmeta.digest", "").size() >= PROP_VALUE_MAX) {
+        LOG(WARNING) << "Skipping ro.boot.vbmeta.digest overwrite on long property";
+        return;
+    }
+    if (__system_property_update(pi, digest.c_str(), digest.size()) == 0) {
+        NotifyPropertyChange("ro.boot.vbmeta.digest", digest);
+    } else {
+        LOG(ERROR) << "Failed to update ro.boot.vbmeta.digest";
+    }
+}
+
 static void SetVbmetaBootProps() {
-    const std::string update = GetProperty("persist.sys.vbmeta.update", "true");
-    if (update == "false") {
+    if (GetProperty("persist.sys.vbmeta.update", "false") != "true") {
         return;
     }
 
-    const std::string persisted = GetProperty("persist.sys.vbmeta.digest", "");
-    if (!persisted.empty() && GetProperty("ro.boot.vbmeta.digest", "").empty()) {
-        InitPropertySet("ro.boot.vbmeta.digest", persisted);
+    const std::string current_digest = GetProperty("ro.boot.vbmeta.digest", "");
+    const std::string persisted_digest = GetProperty("persist.sys.vbmeta.digest", "");
+    const std::string slot_suffix = GetProperty("ro.boot.slot_suffix", "");
+
+    const avium::utils::VbmetaBootProps props = avium::utils::ResolveVbmetaBootProps(
+            current_digest, persisted_digest, slot_suffix);
+
+    if (!props.digest.empty() && !avium::utils::IsValidVbmetaDigest(current_digest)) {
+        SetOrReplaceVbmetaDigestProp(props.digest);
     }
 
-    SetPropIfEmpty("ro.boot.vbmeta.invalidate_on_error", "yes");
-    SetPropIfEmpty("ro.boot.vbmeta.avb_version", "1.0");
-    SetPropIfEmpty("ro.boot.vbmeta.hash_alg", "sha256");
-
-    {
-        std::string slot_suffix = GetProperty("ro.boot.slot_suffix", "");
-        std::string path = "/dev/block/by-name/vbmeta";
-        if (!slot_suffix.empty()) path += slot_suffix;
-        int fd = TEMP_FAILURE_RETRY(open(path.c_str(), O_RDONLY | O_CLOEXEC));
-        if (fd >= 0) {
-            uint64_t blksz = 0;
-            if (ioctl(fd, BLKGETSIZE64, &blksz) == 0 && blksz > 0) {
-                std::string blksz_str = std::to_string(blksz);
-                SetPropIfEmpty("ro.boot.vbmeta.size", blksz_str.c_str());
-            }
-            close(fd);
+    if (props.persist_digest && !props.digest.empty()) {
+        std::string error;
+        auto res = PropertySetNoSocket("persist.sys.vbmeta.digest", props.digest, &error);
+        if (res == PROP_SUCCESS) {
+            WritePersistentProperty("persist.sys.vbmeta.digest", props.digest);
+        } else {
+            LOG(ERROR) << "Failed to set property 'persist.sys.vbmeta.digest': err=" << res
+                       << " (" << error << ")";
         }
+    }
+
+    if (!props.invalidate_on_error.empty()) {
+        SetPropIfEmpty("ro.boot.vbmeta.invalidate_on_error", props.invalidate_on_error.c_str());
+    }
+    if (!props.avb_version.empty()) {
+        SetPropIfEmpty("ro.boot.vbmeta.avb_version", props.avb_version.c_str());
+    }
+    if (!props.hash_alg.empty()) {
+        SetPropIfEmpty("ro.boot.vbmeta.hash_alg", props.hash_alg.c_str());
+    }
+    if (!props.size.empty()) {
+        SetPropIfEmpty("ro.boot.vbmeta.size", props.size.c_str());
     }
 }
 
@@ -1620,12 +1647,12 @@ static void HandleInitSocket() {
                 // Always enable usb adb if device is booted with debug ramdisk.
                 update_sys_usb_config();
             }
-            InitPropertySet("ro.persistent_properties.ready", "true");
-            persistent_properties_loaded = true;
-
             if (!IsRecoveryMode()) {
                 SetVbmetaBootProps();
             }
+
+            InitPropertySet("ro.persistent_properties.ready", "true");
+            persistent_properties_loaded = true;
             break;
         }
         default:
